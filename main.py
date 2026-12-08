@@ -10,9 +10,19 @@ from datetime import datetime, time, timedelta, timezone
 from hourly_groups import HourlyGroups
 
 from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import (
+    Application, ApplicationHandlerStop, CommandHandler, ContextTypes,
+    MessageHandler, TypeHandler, filters,
+)
 
-TOKEN = os.getenv("TOKEN")
+TOKEN = os.environ.get("TOKEN")
+TARGET_CHAT_ID = os.environ.get("TARGET_CHAT_ID", "").strip()
+BOT_USERNAME = "qiangqiangjianguan_bot"
+if not TOKEN:
+    raise SystemExit("Set the new bot's TOKEN before starting this service.")
+if not re.fullmatch(r"-[1-9][0-9]*", TARGET_CHAT_ID):
+    raise SystemExit("Set TARGET_CHAT_ID to the new Telegram group's negative numeric ID.")
+TARGET_CHAT_ID = int(TARGET_CHAT_ID)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.getenv("DATA_DIR") or os.path.join(BASE_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -364,6 +374,8 @@ async def timeout_alert(context):
 async def scheduler(context):
     now=datetime.now(TZ_CHINA).strftime("%H:%M")
     for cid in load_json(KNOWN_CHATS_FILE,[]):
+        if str(cid) != str(TARGET_CHAT_ID):
+            continue
         cfg=get_cfg(cid)
         if not cfg.get("enabled",True): continue
         if cfg.get("report")==now:
@@ -516,9 +528,23 @@ async def handle_message(update, context):
         nxt=pop_queue(cid)
         if nxt: await context.bot.send_message(chat_id=update.effective_chat.id,text=f"📢 <b>AI室排队叫号</b>\n\n<b>{released}</b> 已空出。\n请 {mention(nxt['uid'],nxt['name'])} 去 <b>{released}</b>。\n请发送：<b>{released}</b> 正式登记。",parse_mode="HTML")
 
+async def verify_bot(app):
+    if app.bot.username.lower() != BOT_USERNAME:
+        raise SystemExit(f"Set TOKEN for @{BOT_USERNAME} before starting this service.")
+    chat = await app.bot.get_chat(TARGET_CHAT_ID)
+    if chat.type not in ("group", "supergroup"):
+        raise SystemExit("TARGET_CHAT_ID must identify a Telegram group.")
+
+
+async def require_target_group(update, context):
+    chat = update.effective_chat
+    if chat is None or chat.id != TARGET_CHAT_ID or chat.type not in ("group", "supergroup"):
+        raise ApplicationHandlerStop
+
+
 def main():
-    if not TOKEN: print("❌ 没有读取到 TOKEN 环境变量"); return
-    app=Application.builder().token(TOKEN).build()
+    app = Application.builder().token(TOKEN).post_init(verify_bot).build()
+    app.add_handler(TypeHandler(Update, require_target_group), group=-1)
     for command in ["initgroups", "setgroup", "delmember", "groups", "hourlyreport"]:
         app.add_handler(CommandHandler(command, HOURLY.command))
     app.add_handler(CommandHandler("airecords",cmd_ai_usage))
