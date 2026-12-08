@@ -6,13 +6,6 @@ from io import BytesIO
 
 TZ = timezone(timedelta(hours=8))
 ACTIONS = {'wc小', 'wc大', '抽烟'}
-ROSTER = {
-    '渣男组': '奇奇 来财 汪宇 阿哲 山河 凯轩 浮尘 梓奇 土豆 小壮 阿尧 小杨'.split(),
-    '金花组': '金圣 吉祥 雷武 李枫 陈思诚 宏图 锦鲤 凯凯 AK 旺仔 无情 红牛'.split(),
-    '杨逍组': '大海 胖子 阿军 伊泽 东森 阿发 华子 阿飞 佳好 李强 金宝 东子'.split(),
-    '徐江组': '星龙 白鲨 李阳 画皮 阿林 阿吉 如意 大威 小瑶 娜娜 孟川'.split(),
-}
-
 
 def hour(dt):
     return int(dt.replace(minute=0, second=0, microsecond=0).timestamp())
@@ -51,8 +44,6 @@ class HourlyGroups:
             if db.execute('SELECT 1 FROM chats WHERE cid=?', (cid,)).fetchone():
                 return False
             db.execute('INSERT INTO chats VALUES (?,?)', (cid, hour(now)))
-            db.executemany('INSERT INTO members VALUES (?,?,?,NULL)',
-                           [(cid, team, name) for team, names in ROSTER.items() for name in names])
         return True
 
     def members(self, cid):
@@ -62,7 +53,7 @@ class HourlyGroups:
     def set_member(self, cid, team, name, uid=None):
         with self.connect() as db:
             if not db.execute('SELECT 1 FROM chats WHERE cid=?', (cid,)).fetchone():
-                raise ValueError('请先发送 /initgroups 导入名单。')
+                raise ValueError('请先发送 /initgroups 初始化本群名单。')
             prior = db.execute('SELECT uid FROM members WHERE cid=? AND name=?', (cid, name)).fetchone()
             if uid is not None and prior and prior[0] and prior[0] != uid:
                 raise ValueError('该姓名已绑定另一位成员，请使用不同的名单姓名。')
@@ -232,10 +223,10 @@ class HourlyGroups:
         try:
             if cmd == '/initgroups':
                 fresh = self.initialize(cid, datetime.now(TZ))
-                text = '已导入4组47人，开启工作时段整点统计及上班打卡人数统计。请回复成员消息发送 /setgroup 组名 名单姓名 进行绑定。' if fresh else '本群已初始化，保留现有名单和修改。'
+                text = '本群空名单已初始化，已开启工作时段整点统计及上班打卡人数统计。请回复成员消息发送 /setgroup 组名 名单姓名 添加并绑定成员。' if fresh else '本群已初始化，保留现有名单和修改。'
             elif cmd == '/setgroup':
                 if len(args) < 1:
-                    raise ValueError('回复成员消息：/setgroup 金花组 金圣；手动添加待绑定名单：/setgroup 金花组 金圣')
+                    raise ValueError('回复成员消息：/setgroup 组名 成员姓名；手动添加待绑定名单：/setgroup 组名 成员姓名')
                 target = msg.reply_to_message
                 if target and (target.sender_chat or not target.from_user or target.from_user.is_bot):
                     raise ValueError('请回复真实成员以个人身份发送的消息。')
